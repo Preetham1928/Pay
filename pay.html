@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayCore - Secure Payments</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .service-card {
+            @apply bg-white p-6 rounded-2xl shadow-lg text-center transform transition-all duration-300 hover:scale-105 hover:shadow-xl;
+        }
+        .service-card h3 {
+            @apply text-lg font-bold text-gray-800 mt-4;
+        }
+        .feature-card {
+            @apply bg-white p-8 rounded-2xl shadow-lg text-center;
+        }
+        .hero-gradient {
+            background: linear-gradient(120deg, #f3e8ff 0%, #ffffff 100%);
+        }
+        .form-label {
+            @apply block text-sm font-medium text-gray-700 mb-2;
+        }
+        .form-input {
+            @apply block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-violet-500;
+        }
+        /* Spinner for Check Balance */
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #6d28d9;
+            animation: spin 1s ease infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+
+    <!-- App JavaScript -->
+    <script type="module">
+        
+        // --- App Setup ---
+        let userId = null; // Store the user's email as their ID
+        let isLoginMode = true; // Toggle between Login and Sign Up
+
+        // --- DOM Elements ---
+        
+        // Layout Elements
+        const mainHeader = document.getElementById('main-header');
+        const mainFooter = document.getElementById('main-footer');
+        
+        // Auth Page Elements
+        const authGatePage = document.getElementById('page-auth-gate');
+        const authForm = document.getElementById('auth-form');
+        const authTitle = document.getElementById('auth-title');
+        const authEmailInput = document.getElementById('auth-email');
+        const authPasswordInput = document.getElementById('auth-password');
+        const authSubmitButton = document.getElementById('auth-submit-button');
+        const authToggleLink = document.getElementById('auth-toggle-link');
+        const authStatus = document.getElementById('auth-status');
+        
+        // Nav Links
+        const burgerBtn = document.getElementById('burger-btn');
+        const mobileMenu = document.getElementById('mobile-menu');
+        const navLinks = document.querySelectorAll('.nav-link');
+        const logoutBtnDesktop = document.getElementById('logout-btn-desktop');
+        const logoutBtnMobile = document.getElementById('logout-btn-mobile');
+        
+        // Modals
+        const downloadModal = document.getElementById('download-modal');
+        const closeModalBtn = document.getElementById('close-modal');
+        const downloadBtns = document.querySelectorAll('.download-btn');
+        const successModal = document.getElementById('payment-success-modal');
+        const closeSuccessModalBtn = document.getElementById('close-success-modal');
+        const successDoneBtn = document.getElementById('success-done-btn');
+        const balanceModal = document.getElementById('balance-modal');
+        const closeBalanceModalBtn = document.getElementById('close-balance-modal');
+        const checkBalanceBtn = document.getElementById('check-balance-btn');
+        const balanceLoader = document.getElementById('balance-loader');
+        const balanceContent = document.getElementById('balance-content');
+        
+        // Content Pages
+        const pages = document.querySelectorAll('.page-content');
+        const profileUserIdElement = document.getElementById('profile-user-id');
+        const profileUserEmailElement = document.getElementById('profile-user-email');
+        const profileStorageModeElement = document.getElementById('profile-storage-mode');
+        
+        // Form elements for payment
+        const upiPayForm = document.getElementById('upi-pay-form');
+        const upiIdInput = document.getElementById('upi-id');
+        const upiAmountInput = document.getElementById('upi-amount');
+        const upiPayButton = document.getElementById('upi-pay-button');
+        
+        // Form elements for Bank Transfer
+        const bankPayForm = document.getElementById('bank-pay-form');
+        const bankAcInput = document.getElementById('bank-ac');
+        const bankIfscInput = document.getElementById('bank-ifsc');
+        const bankNameInput = document.getElementById('bank-name');
+        const bankAmountInput = document.getElementById('bank-amount');
+        const bankPayButton = document.getElementById('bank-pay-button');
+        
+
+        // --- Page Navigation ---
+        function showPage(pageId) {
+            pages.forEach(page => page.classList.add('hidden'));
+            const targetPage = document.getElementById(pageId);
+            if (targetPage) {
+                targetPage.classList.remove('hidden');
+            } else {
+                document.getElementById('page-home').classList.remove('hidden'); // Fallback
+            }
+            mobileMenu.classList.add('hidden');
+            window.scrollTo(0, 0);
+        }
+
+        // --- Authentication (Mock) ---
+
+        // Show the main application
+        function showApp() {
+            // userId is set by handleAuthSubmit or window.onload
+            
+            // Show main app UI
+            mainHeader.classList.remove('hidden');
+            mainFooter.classList.remove('hidden');
+            authGatePage.classList.add('hidden');
+            
+            // Set user data in Profile page
+            profileUserIdElement.textContent = "N/A (localStorage)";
+            profileUserEmailElement.textContent = userId; // Show user's email
+            profileStorageModeElement.textContent = "localStorage";
+            
+            // Show the home page
+            showPage('page-home');
+            
+            // Start loading data from localStorage
+            loadTransactionHistory();
+            loadBankAccounts();
+        }
+
+        // Show the login page
+        function showLogin() {
+            userId = null; // Clear the user ID
+            
+            // Hide main app UI
+            mainHeader.classList.add('hidden');
+            mainFooter.classList.add('hidden');
+            
+            // Show the auth gate page
+            authGatePage.classList.remove('hidden');
+            authStatus.textContent = ""; // Clear any old errors
+            authSubmitButton.disabled = false;
+        }
+        
+        // Toggle between Login and Sign Up
+        function toggleAuthMode() {
+            isLoginMode = !isLoginMode;
+            if (isLoginMode) {
+                authTitle.textContent = "Login to PayCore";
+                authSubmitButton.textContent = "Login";
+                authToggleLink.innerHTML = 'Need an account? <span class="font-semibold text-violet-700 hover:text-violet-600">Sign Up</span>';
+            } else {
+                authTitle.textContent = "Create Account";
+                authSubmitButton.textContent = "Sign Up";
+                authToggleLink.innerHTML = 'Have an account? <span class="font-semibold text-violet-700 hover:text-violet-600">Login</span>';
+            }
+            authStatus.textContent = ""; // Clear errors
+        }
+        
+        // Handle Mock Auth Submit
+        function handleAuthSubmit(e) {
+            e.preventDefault();
+            const email = authEmailInput.value;
+            const password = authPasswordInput.value;
+            
+            if (!email || !password) {
+                authStatus.textContent = "Please enter email and password.";
+                return;
+            }
+            
+            if (!isLoginMode) {
+                authStatus.textContent = "Sign up successful! Please log in.";
+                toggleAuthMode();
+                return;
+            }
+
+            authStatus.textContent = "Processing...";
+            authSubmitButton.disabled = true;
+
+            // This is the mock login. We just save the email and show the app.
+            userId = email;
+            localStorage.setItem('paycore_user', userId); // Save the "session"
+            
+            console.log(`Logged in as ${userId}`);
+            
+            // Show app after a short delay
+            setTimeout(() => {
+                showApp();
+                authSubmitButton.disabled = false;
+            }, 500);
+        }
+        
+        // Mock Logout logic
+        function handleLogout() {
+            userId = null;
+            localStorage.removeItem('paycore_user');
+            console.log("Logged out");
+            showLogin();
+        }
+        
+        // --- localStorage Database ---
+
+        // Helper functions to get user-specific storage keys
+        function getHistoryKey() {
+            return `paycore_history_${userId}`;
+        }
+        
+        function getAccountsKey() {
+            return `paycore_accounts_${userId}`;
+        }
+        
+        // Save a new transaction
+        function saveTransaction(recipientId, amount, type = "debit") {
+            if (!userId) return;
+            
+            try {
+                const historyKey = getHistoryKey();
+                const history = JSON.parse(localStorage.getItem(historyKey)) || [];
+                
+                const newTransaction = {
+                    type: type,
+                    recipientId: recipientId,
+                    amount: Number(amount),
+                    timestamp: new Date().toISOString(), // Use ISO string for timestamp
+                };
+                
+                history.push(newTransaction);
+                localStorage.setItem(historyKey, JSON.stringify(history));
+                
+                console.log("Transaction saved!");
+                successModal.classList.remove('hidden');
+                
+            } catch (error) {
+                console.error("Error saving transaction: ", error);
+                alert("Payment failed. Please try again.");
+            }
+        }
+        
+        // Save a new bank account (if it doesn't exist)
+        function saveBankAccount(name, accountNumber, ifsc) {
+            if (!userId) return;
+
+            try {
+                const accountsKey = getAccountsKey();
+                const accounts = JSON.parse(localStorage.getItem(accountsKey)) || [];
+
+                // Check if account already exists
+                const exists = accounts.find(acc => acc.accountNumber === accountNumber);
+
+                if (!exists) {
+                    // Not found, so add it
+                    accounts.push({
+                        name: name,
+                        accountNumber: accountNumber,
+                        ifsc: ifsc,
+                        addedAt: new Date().toISOString()
+                    });
+                    localStorage.setItem(accountsKey, JSON.stringify(accounts));
+                    console.log("Bank account saved!");
+                } else {
+                    console.log("Bank account already exists.");
+                }
+
+            } catch (error)
+ {
+                console.error("Error saving bank account: ", error);
+            }
+        }
+
+        // Load transaction history
+        function loadTransactionHistory() {
+            if (!userId) return;
+
+            const historyList = document.getElementById('transaction-list');
+            const historyPathElement = document.getElementById('history-path');
+            const historyKey = getHistoryKey();
+            
+            historyPathElement.textContent = `localStorage (Key: ${historyKey})`;
+            
+            const transactions = JSON.parse(localStorage.getItem(historyKey)) || [];
+            
+            // Sort by timestamp (descending)
+            transactions.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+            historyList.innerHTML = ""; 
+            
+            if (transactions.length === 0) {
+                historyList.innerHTML = `<li class="p-8 text-center text-gray-500">No transactions yet.</li>`;
+                return;
+            }
+            
+            transactions.forEach(tx => {
+                const li = document.createElement('li');
+                li.className = 'p-4 flex justify-between items-center border-b border-gray-200';
+                
+                const date = new Date(tx.timestamp);
+                const formattedDate = date.toLocaleString('en-US', { 
+                    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true 
+                });
+
+                li.innerHTML = `
+                    <div>
+                        <p class="font-medium text-gray-800">Paid to ${tx.recipientId}</p>
+                        <p class="text-sm text-gray-500">${formattedDate}</p>
+                    </div>
+                    <p class="font-bold text-lg text-red-600">-₹${tx.amount.toFixed(2)}</p>
+                `;
+                historyList.appendChild(li);
+            });
+        }
+        
+        // Load saved bank accounts
+        function loadBankAccounts() {
+            if (!userId) return;
+
+            const accountsList = document.getElementById('saved-recipients-list');
+            const accountsKey = getAccountsKey();
+            
+            const accounts = JSON.parse(localStorage.getItem(accountsKey)) || [];
+            
+            // Sort by added date (descending)
+            accounts.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+
+            accountsList.innerHTML = ""; // Clear list
+
+            if (accounts.length === 0) {
+                accountsList.innerHTML = `<p class="text-sm text-gray-500 text-center col-span-full">No saved recipients yet.</p>`;
+                return;
+            }
+
+            accounts.forEach(acc => {
+                const div = document.createElement('div');
+                div.className = 'p-4 bg-gray-100 rounded-lg cursor-pointer hover:bg-gray-200';
+                div.innerHTML = `
+                    <p class="font-semibold text-gray-800">${acc.name}</p>
+                    <p class="text-sm text-gray-600">${acc.accountNumber} / ${acc.ifsc}</p>
+                `;
+                // Add click to pre-fill form
+                div.onclick = () => {
+                    bankNameInput.value = acc.name;
+                    bankAcInput.value = acc.accountNumber;
+                    bankIfscInput.value = acc.ifsc;
+                    bankAmountInput.focus();
+                };
+                accountsList.appendChild(div);
+            });
+        }
+
+        // --- Modals & Event Listeners (Window Onload) ---
+        window.onload = () => {
+            
+            // Check for a saved session in localStorage
+            const savedUser = localStorage.getItem('paycore_user');
+            if (savedUser) {
+                userId = savedUser;
+                showApp();
+            } else {
+                showLogin();
+            }
+            
+            // Handle Auth Form Submit
+            authForm.addEventListener('submit', handleAuthSubmit);
+            authToggleLink.addEventListener('click', toggleAuthMode);
+
+            // --- Original Event Listeners ---
+
+            // Page navigation
+            document.body.addEventListener('click', (e) => {
+                // Handle nav links
+                const navLink = e.target.closest('.nav-link');
+                if (navLink) {
+                    e.preventDefault();
+                    const pageId = navLink.dataset.page;
+                    if (pageId) {
+                        showPage(pageId);
+                        
+                        // Reload data if we go to history or bank page
+                        if (pageId === 'page-history') loadTransactionHistory();
+                        if (pageId === 'page-send-bank') loadBankAccounts();
+                    }
+                }
+                
+                // Handle OTHER Pay Button Clicks (the non-db ones)
+                const payButton = e.target.closest('.pay-btn');
+                if (payButton && !payButton.id.includes('upi-pay-button') && !payButton.id.includes('bank-pay-button')) { // Exclude the ones we handle
+                    e.preventDefault();
+                    successModal.classList.remove('hidden');
+                }
+            });
+            
+            // Handle UPI Payment Form Submission
+            upiPayForm.addEventListener('submit', (e) => {
+                e.preventDefault(); 
+                const recipientId = upiIdInput.value;
+                const amount = upiAmountInput.value;
+                
+                if (recipientId && amount && amount > 0) {
+                    upiPayButton.disabled = true;
+                    upiPayButton.textContent = "Processing...";
+                    
+                    saveTransaction(recipientId, amount, "debit");
+                    
+                    upiIdInput.value = "";
+                    upiAmountInput.value = "";
+                    upiPayButton.disabled = false;
+                    upiPayButton.textContent = "Pay Now";
+                } else {
+                    alert("Please enter a valid recipient and amount.");
+                }
+            });
+            
+            // Handle Bank Payment Form Submission
+            bankPayForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const name = bankNameInput.value;
+                const acNum = bankAcInput.value;
+                const ifsc = bankIfscInput.value;
+                const amount = bankAmountInput.value;
+                
+                if (name && acNum && ifsc && amount && amount > 0) {
+                    bankPayButton.disabled = true;
+                    bankPayButton.textContent = "Processing...";
+                    
+                    // Save both
+                    saveTransaction(`${name} (A/C)`, amount, "debit");
+                    saveBankAccount(name, acNum, ifsc);
+                    
+                    // Clear form
+                    bankNameInput.value = "";
+                    bankAcInput.value = "";
+                    bankIfscInput.value = "";
+                    bankAmountInput.value = "";
+                    bankPayButton.disabled = false;
+                    bankPayButton.textContent = "Pay Now";
+                    
+                    // Reload the bank accounts list
+                    loadBankAccounts();
+                } else {
+                    alert("Please fill out all fields with a valid amount.");
+                }
+            });
+
+            // Mobile Menu Toggle
+            burgerBtn.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+            
+            // Logout Buttons
+            logoutBtnDesktop.addEventListener('click', handleLogout);
+            logoutBtnMobile.addEventListener('click', handleLogout);
+
+            // Download Modal
+            downloadBtns.forEach(btn => btn.addEventListener('click', () => downloadModal.classList.remove('hidden')));
+            closeModalBtn.addEventListener('click', () => downloadModal.classList.add('hidden'));
+            
+            // Success Modal
+            const closeSuccess = () => successModal.classList.add('hidden');
+            closeSuccessModalBtn.addEventListener('click', closeSuccess);
+            successDoneBtn.addEventListener('click', () => {
+                closeSuccess();
+                showPage('page-home'); // Go to home after payment
+            });
+            
+            // Balance Modal
+            const openBalanceModal = () => {
+                balanceModal.classList.remove('hidden');
+                balanceContent.classList.add('hidden');
+                balanceLoader.classList.remove('hidden');
+                
+                // Simulate fetching balance
+                setTimeout(() => {
+                    balanceContent.classList.remove('hidden');
+                    balanceLoader.classList.add('hidden');
+                }, 1500);
+            };
+            const closeBalanceModal = () => balanceModal.classList.add('hidden');
+            checkBalanceBtn.addEventListener('click', openBalanceModal);
+            closeBalanceModalBtn.addEventListener('click', closeBalanceModal);
+
+            // Close modals on background click
+            [downloadModal, successModal, balanceModal].forEach(modal => {
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) {
+                        modal.classList.add('hidden');
+                    }
+                });
+            });
+        };
+    </script>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- Header / Navigation (HIDDEN BY DEFAULT) -->
+    <header id="main-header" class="bg-white/80 shadow-sm sticky top-0 backdrop-blur-md z-50 hidden">
+        <nav class="container mx-auto px-4 md:px-6 py-4 flex justify-between items-center">
+            <!-- Logo -->
+            <a href="#" class="nav-link flex items-center space-x-2 text-3xl font-bold text-violet-700" data-page="page-home">
+                <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2Zm3.85 10.15a3.86 3.86 0 0 1-3.85 3.85h-3v-7.7h3a3.85 3.85 0 0 1 3.85 3.85Z M13 19.85h2.3a3.85 3.85 0 0 0 0-7.7H13v7.7Z"></path>
+                </svg>
+                <span>PayCore</span>
+            </a>
+
+            <!-- Desktop Navigation (Updated) -->
+            <div class="hidden md:flex items-center space-x-6">
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-send-money">Send Money</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-recharge">Recharge & Bills</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-invest">Investments</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-insurance">Insurance</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-history">History</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700 transition-colors" data-page="page-profile">Profile</a>
+                <a href="#" id="logout-btn-desktop" class="text-red-500 hover:text-red-700 transition-colors cursor-pointer">Logout</a>
+                <button class="download-btn ml-4 bg-violet-700 text-white px-5 py-2 rounded-full font-medium hover:bg-violet-800 transition-all shadow-md hover:shadow-lg">
+                    Download App
+                </button>
+            </div>
+            
+            <!-- Mobile Burger Button -->
+             <button id="burger-btn" class="md:hidden text-gray-700 hover:text-violet-700">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                </svg>
+            </button>
+        </nav>
+        
+        <!-- Mobile Menu (Updated) -->
+        <div id="mobile-menu" class="hidden md:hidden bg-white shadow-lg absolute top-full left-0 w-full z-40">
+            <div class="flex flex-col space-y-4 p-5">
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-send-money">Send Money</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-recharge">Recharge & Bills</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-invest">Investments</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-insurance">Insurance</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-history">History</a>
+                <a href="#" class="nav-link text-gray-600 hover:text-violet-700" data-page="page-profile">Profile</a>
+                <a href="#" id="logout-btn-mobile" class="nav-link text-red-500 hover:text-red-700">Logout</a>
+                <button class="download-btn w-full bg-violet-700 text-white px-5 py-2 rounded-full font-medium hover:bg-violet-800 transition-all">
+                    Download App
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="min-h-screen">
+
+        <!-- =================== AUTH GATE PAGE =================== -->
+        <!-- This is the "Login" page, visible by default -->
+        <section id="page-auth-gate" class="page-content flex items-center justify-center min-h-screen hero-gradient">
+            <div class="max-w-md w-full bg-white p-8 md:p-12 rounded-2xl shadow-xl m-4">
+                <div class="flex justify-center items-center space-x-2 text-3xl font-bold text-violet-700 mb-8">
+                    <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2Zm3.85 10.15a3.86 3.86 0 0 1-3.85 3.85h-3v-7.7h3a3.85 3.85 0 0 1 3.85 3.85Z M13 19.85h2.3a3.85 3.85 0 0 0 0-7.7H13v7.7Z"></path>
+                    </svg>
+                    <span>PayCore</span>
+                </div>
+                
+                <h1 id="auth-title" class="text-2xl font-bold text-gray-900 mb-6 text-center">Login to PayCore</h1>
+                
+                <form id="auth-form" class="space-y-4">
+                    <div>
+                        <label for="auth-email" class="form-label">Email Address</label>
+                        <input type="email" id="auth-email" class="form-input" placeholder="you@example.com" required>
+                    </div>
+                    <div>
+                        <label for="auth-password" class="form-label">Password</label>
+                        <input type="password" id="auth-password" class="form-input" placeholder="••••••••" required>
+                    </div>
+                    
+                    <p id="auth-status" class="text-sm text-red-600 text-center h-4"></p>
+                    
+                    <button id="auth-submit-button" type="submit" class="w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md disabled:opacity-50">
+                        Login
+                    </button>
+                </form>
+                
+                <p class="text-sm text-gray-600 text-center mt-6">
+                    <a href="#" id="auth-toggle-link" class="hover:underline">
+                        Need an account? <span class="font-semibold text-violet-700 hover:text-violet-600">Sign Up</span>
+                    </a>
+                </p>
+            </div>
+        </section>
+
+        <!-- =================== HOME PAGE =================== -->
+        <section id="page-home" class="page-content hidden">
+            <!-- Hero Section -->
+            <section class="hero-gradient pt-16 pb-20 md:pt-24 md:pb-32">
+                <div class="container mx-auto px-4 md:px-6 grid md:grid-cols-2 gap-12 items-center">
+                    <!-- Hero Text -->
+                    <div class="text-center md:text-left">
+                        <h1 class="text-4xl md:text-6xl font-bold text-gray-900 leading-tight mb-6">
+                            India's Most Trusted <br class="hidden md:block">
+                            <span class="text-violet-700">Payments App</span>
+                        </h1>
+                        <p class="text-lg md:text-xl text-gray-600 mb-10">
+                            Secure, fast, and easy. Join millions of users who trust PayCore for all their payment needs.
+                        </p>
+                        <button class="download-btn bg-violet-700 text-white px-8 py-3 rounded-full font-bold text-lg hover:bg-violet-800 transition-all shadow-lg hover:shadow-xl transform hover:scale-105">
+                            Download PayCore App
+                        </button>
+                    </div>
+                    
+                    <!-- Hero Image / Mockup -->
+                    <div class="flex justify-center">
+                        <img src="https://placehold.co/300x600/E9D5FF/6D28D9?text=PayCore" alt="App Screenshot" class="rounded-3xl shadow-2xl transform-gpu transition-transform hover:scale-105" />
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Services Section -->
+            <section class="py-20 md:py-28 bg-white">
+                <div class="container mx-auto px-4 md:px-6">
+                    <h2 class="text-3xl md:text-4xl font-bold text-center text-gray-900 mb-16">One App, All Payments</h2>
+                    
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8">
+                        <!-- Send Money -->
+                        <a href="#" class="nav-link service-card" data-page="page-send-money">
+                            <div class="bg-violet-100 text-violet-700 p-4 rounded-full inline-flex">
+                                <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m0-4h10a2 2 0 012 2v4a2 2 0 01-2 2H_7a2 2 0 01-2-2V_11a2 2 0 012-2h0"></path></svg>
+                            </div>
+                            <h3 class="font-bold">Send Money</h3>
+                        </a>
+                        <!-- Recharge -->
+                        <a href="#" class="nav-link service-card" data-page="page-recharge">
+                            <div class="bg-violet-100 text-violet-700 p-4 rounded-full inline-flex">
+                                <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            </div>
+                            <h3 class="font-bold">Recharge & Bills</h3>
+                        </a>
+                        <!-- Invest -->
+                        <a href="#" class="nav-link service-card" data-page="page-invest">
+                            <div class="bg-violet-100 text-violet-700 p-4 rounded-full inline-flex">
+                                <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                            </div>
+                            <h3 class="font-bold">Investments</h3>
+                        </a>
+                        <!-- Insurance -->
+                        <a href="#" class="nav-link service-card" data-page="page-insurance">
+                            <div class="bg-violet-100 text-violet-700 p-4 rounded-full inline-flex">
+                                <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.015a11.955 11.955 0 01-8.618 3.016m17.236 0a11.955 11.955 0 01-3.016 8.618m3.016-8.618L2.015 12a11.955 11.955 0 013.016-8.618m0 17.236A11.955 11.955 0 0112 21.985a11.955 11.955 0 018.618-3.016m-17.236 0a11.955 11.955 0 013.016-8.618m-3.016 8.618L21.985 12a11.955 11.955 0 01-3.016 8.618"></path></svg>
+                            </div>
+                            <h3 class="font-bold">Buy Insurance</h3>
+                        </a>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- "Why PayCore" Section -->
+            <section class="py-20 md:py-28 bg-gray-50">
+                <div class="container mx-auto px-4 md:px-6">
+                    <h2 class="text-3xl md:text-4xl font-bold text-center text-gray-900 mb-16">Why PayCore?</h2>
+                    <div class="grid md:grid-cols-3 gap-8">
+                        <!-- Feature 1 -->
+                        <div class="feature-card">
+                            <svg class="w-12 h-12 text-violet-700 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                            <h3 class="text-2xl font-bold mb-3">Rock-Solid Security</h3>
+                            <p class="text-gray-600">Your data and transactions are secured with world-class encryption and security protocols.</p>
+                        </div>
+                        <!-- Feature 2 -->
+                        <div class="feature-card">
+                            <svg class="w-12 h-12 text-violet-700 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            <h3 class="text-2xl font-bold mb-3">Lightning Fast</h3>
+                            <p class="text-gray-600">Payments happen in the blink of an eye. No more waiting, no more hassle.</p>
+                        </div>
+                        <!-- Feature 3 -->
+                        <div class="feature-card">
+                            <svg class="w-12 h-12 text-violet-700 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.105 0 2 .895 2 2s-.895 2-2 2-2 .895-2 2 .895 2 2 2m0-8c.552 0 1 .895 1 2s-.448 2-1 2-1 .895-1 2 .448 2 1 2"></path></svg>
+                            <h3 class="text-2xl font-bold mb-3">Rewards on Every Pay</h3>
+                            <p class="text-gray-600">Earn cashback and exclusive rewards every time you pay with PayCore.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </section>
+
+        <!-- =================== SEND MONEY =================== -->
+        <section id="page-send-money" class="page-content hidden">
+            <!-- "Send Money" menu -->
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Send Money</h1>
+                
+                <div class="bg-white p-6 rounded-2xl shadow-lg">
+                    <button id="check-balance-btn" class="w-full text-left p-4 mb-4 rounded-lg bg-gray-100 hover:bg-gray-200 transition-colors">
+                        <p class="text-sm text-gray-500">Bank Balance</p>
+                        <p class="font-bold text-violet-700 text-lg">Check Bank Balance</p>
+                    </button>
+
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4 pt-4 border-t">Transfer Money</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <a href="#" class="nav-link p-6 bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-send-upi">
+                            <svg class="w-10 h-10 text-violet-700 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            <h3 class="text-lg font-semibold text-gray-900">To Mobile/UPI ID</h3>
+                            <p class="text-sm text-gray-500">Pay using UPI ID or phone number</p>
+                        </a>
+                        <a href="#" class="nav-link p-6 bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-send-bank">
+                            <svg class="w-10 h-10 text-violet-700 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z"></path></svg>
+                            <h3 class="text-lg font-semibold text-gray-900">To Bank Account</h3>
+                            <p class="text-sm text-gray-500">Send via Account No. & IFSC</p>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================== RECHARGE & BILLS =================== -->
+        <section id="page-recharge" class="page-content hidden">
+            <!-- "Recharge & Bills" menu -->
+            <div class="container mx-auto max-w-3xl p-4 md:p-8">
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Recharge & Bills</h1>
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-6">Recharges</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-mobile">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            <span class="font-medium text-gray-700">Mobile</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-dth">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"></path></svg>
+                            <span class="font-medium text-gray-700">DTH</span>
+                        </a>
+                    </div>
+                    
+                    <h2 class="text-xl font-semibold text-gray-800 mb-6 pt-6 border-t">Bill Payments</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-electricity">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            <span class="font-medium text-gray-700">Electricity</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-creditcard">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H4a3 3 0 00-3 3v8a3 3 0 003 3z"></path></svg>
+                            <span class="font-medium text-gray-700">Credit Card</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-gas">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343m11.314 11.314a8 8 0 00-11.314-11.314m11.314 11.314L6.343 7.343"></path></svg>
+                            <span class="font-medium text-gray-700">Gas</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-recharge-rent">
+                            <svg class="w-10 h-10 text-violet-700 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10 0h3a1 1 0 001-1V10M9 21h6"></path></svg>
+                            <span class="font-medium text-gray-700">Rent</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================== INVESTMENTS =================== -->
+        <section id="page-invest" class="page-content hidden">
+            <!-- "Investments" menu -->
+            <div class="container mx-auto max-w-3xl p-4 md:p-8">
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Investments</h1>
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-6">Start Investing</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <a href="#" class="nav-link p-6 bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-invest-gold">
+                            <svg class="w-10 h-10 text-yellow-500 mb-3" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"></path></svg>
+                            <h3 class="text-lg font-semibold text-gray-900">Digital Gold</h3>
+                            <p class="text-sm text-gray-500">Buy 24K pure gold starting from ₹1.</p>
+                        </a>
+                        <a href="#" class="nav-link p-6 bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-invest-mutual">
+                            <svg class="w-10 h-10 text-violet-700 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                            <h3 class="text-lg font-semibold text-gray-900">Mutual Funds</h3>
+                            <p class="text-sm text-gray-500">Start a SIP or invest one-time.</p>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================== INSURANCE =================== -->
+        <section id="page-insurance" class="page-content hidden">
+            <!-- "Insurance" menu -->
+            <div class="container mx-auto max-w-3xl p-4 md:p-8">
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Buy Insurance</h1>
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-6">Protect What Matters</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-insurance-health">
+                            <svg class="w-10 h-10 text-blue-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            <span class="font-medium text-gray-700">Health</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-insurance-motor">
+                            <svg class="w-10 h-10 text-red-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.015a11.955 11.955 0 01-8.618 3.016m17.236 0a11.955 11.955 0 01-3.016 8.618m3.016-8.618L2.015 12a11.955 11.955 0 013.016-8.618m0 17.236A11.955 11.955 0 0112 21.985a11.955 11.955 0 018.618-3.016m-17.236 0a11.955 11.955 0 013.016-8.618m-3.016 8.618L21.985 12a11.955 11.955 0 01-3.016 8.618"></path></svg>
+                            <span class="font-medium text-gray-700">Motor</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-insurance-life">
+                            <svg class="w-10 h-10 text-green-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21V3M12 3a9.004 9.004 0 00-8.716 6.747M12 3a9.004 9.004 0 018.716 6.747M4 12H21"></path></svg>
+                            <span class="font-medium text-gray-700">Life</span>
+                        </a>
+                        <a href="#" class="nav-link p-4 py-6 text-center bg-white rounded-lg shadow-md hover:shadow-lg border border-gray-200 transition-all" data-page="page-insurance-travel">
+                            <svg class="w-10 h-10 text-indigo-500 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                            <span class="font-medium text-gray-700">Travel</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================== PROFILE =================== -->
+        <section id="page-profile" class="page-content hidden">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-home">
+                    &larr; Back to Home
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">My Profile</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <div class="space-y-4">
+                        <div>
+                            <p class="text-sm text-gray-500">Email</p>
+                            <p id="profile-user-email" class="text-lg font-medium text-gray-800 break-all">Loading...</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-500">Your User ID</p>
+                            <p id="profile-user-id" class="text-lg font-mono text-gray-800 break-all">Loading...</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-500">Storage Mode</p>
+                            <p id="profile-storage-mode" class="text-lg font-mono text-gray-800 break-all">Loading...</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-500">Status</p>
+                            <p class="text-lg font-medium text-green-600">Logged In</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================== HISTORY =================== -->
+        <section id="page-history" class="page-content hidden">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-home">
+                    &larr; Back to Home
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Transaction History</h1>
+                
+                <div class="bg-white rounded-2xl shadow-lg">
+                    <div class="p-4 border-b">
+                        <p class="font-medium">All Transactions</p>
+                        <p class="text-sm text-gray-500">
+                            Data from:
+                            <code id="history-path" class="text-xs bg-gray-100 p-1 rounded">Loading...</code>
+                        </p>
+                    </div>
+                    <ul id="transaction-list" class="divide-y divide-gray-200">
+                        <!-- Transactions will be loaded here by JS -->
+                        <li class="p-8 text-center text-gray-500">Loading history...</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== SEND MONEY: UPI =================== -->
+        <section id="page-send-upi" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-send-money">
+                    &larr; Back to Send Money
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Send to UPI ID / Mobile</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form id="upi-pay-form" class="space-y-6">
+                        <div>
+                            <label for="upi-id" class="form-label">Recipient's UPI ID or Phone Number</label>
+                            <input type="text" id="upi-id" class="form-input" placeholder="example@upi or 9876543210" required>
+                        </div>
+                        <div>
+                            <label for="upi-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="upi-amount" class="form-input pl-8" placeholder="0.00" min="1" required>
+                            </div>
+                        </div>
+                        <button type="submit" id="upi-pay-button" class="w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md disabled:opacity-50">
+                            Pay Now
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== SEND MONEY: BANK =================== -->
+        <section id="page-send-bank" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-send-money">
+                    &larr; Back to Send Money
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Send to Bank Account</h1>
+                
+                <!-- Saved Recipients -->
+                <div class="mb-8">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4">Saved Recipients</h2>
+                    <div id="saved-recipients-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <!-- Bank accounts will be loaded here by JS -->
+                        <p class="text-sm text-gray-500 text-center col-span-full">Loading saved recipients...</p>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-6">Add New Recipient</h2>
+                    <form id="bank-pay-form" class="space-y-6">
+                        <div>
+                            <label for="bank-ac" class="form-label">Account Number</label>
+                            <input type="number" id="bank-ac" class="form-input" placeholder="Enter account number" required>
+                        </div>
+                        <div>
+                            <label for="bank-ifsc" class="form-label">IFSC Code</label>
+                            <input type="text" id="bank-ifsc" class="form-input" placeholder="Enter IFSC code" required>
+                        </div>
+                        <div>
+                            <label for="bank-name" class="form-label">Recipient Name</label>
+                            <input type="text" id="bank-name" class="form-input" placeholder="Enter recipient's name" required>
+                        </div>
+                        <div>
+                            <label for="bank-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="bank-amount" class="form-input pl-8" placeholder="0.00" min="1" required>
+                            </div>
+                        </div>
+                        <button type="submit" id="bank-pay-button" class="w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md disabled:opacity-50">
+                            Pay Now
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: MOBILE =================== -->
+        <section id="page-recharge-mobile" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Mobile Recharge</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="mobile-num" class="form-label">Mobile Number</label>
+                            <input type="tel" id="mobile-num" class="form-input" placeholder="Enter 10-digit mobile number">
+                        </div>
+                        <div>
+                            <label for="mobile-operator" class="form-label">Operator</label>
+                            <select id="mobile-operator" class="form-input">
+                                <option>Airtel</option>
+                                <option>Jio</option>
+                                <option>Vodafone Idea (Vi)</option>
+                                <option>BSNL</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="mobile-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="mobile-amount" class="form-input pl-8" placeholder="Enter recharge amount">
+                            </div>
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Proceed to Recharge
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: DTH =================== -->
+        <section id="page-recharge-dth" class="page-content hidden sub-page">
+             <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">DTH Recharge</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="dth-operator" class="form-label">Operator</label>
+                            <select id="dth-operator" class="form-input">
+                                <option>Tata Play</option>
+                                <option>Airtel Digital TV</option>
+                                <option>Dish TV</option>
+                                <option>Sun Direct</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="dth-id" class="form-label">Subscriber ID or Mobile No.</label>
+                            <input type="text" id="dth-id" class="form-input" placeholder="Enter Subscriber ID">
+                        </div>
+                        <div>
+                            <label for="dth-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="dth-amount" class="form-input pl-8" placeholder="Enter recharge amount">
+                            </div>
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Proceed to Recharge
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: ELECTRICITY =================== -->
+        <section id="page-recharge-electricity" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Electricity Bill Payment</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="elec-board" class="form-label">Electricity Board</label>
+                            <select id="elec-board" class="form-input">
+                                <option>Select your board</option>
+                                <option>Adani Electricity Mumbai</option>
+                                <option>Tata Power Mumbai</option>
+                                <option>BEST Mumbai</option>
+                                <option>BESCOM Bangalore</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="elec-id" class="form-label">Consumer Number</label>
+                            <input type="text" id="elec-id" class="form-input" placeholder="Enter Consumer Number">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Fetch Bill
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: CREDIT CARD =================== -->
+        <section id="page-recharge-creditcard" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Credit Card Bill Payment</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="cc-num" class="form-label">Credit Card Number</label>
+                            <input type="number" id="cc-num" class="form-input" placeholder="Enter your card number">
+                        </div>
+                        <div>
+                            <label for="cc-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="cc-amount" class="form-input pl-8" placeholder="Enter amount to pay">
+                            </div>
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Pay Bill
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: GAS =================== -->
+        <section id="page-recharge-gas" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Gas Bill Payment</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="gas-provider" class="form-label">Gas Provider</label>
+                            <select id="gas-provider" class="form-input">
+                                <option>Select your provider</option>
+                                <option>Adani Gas</option>
+                                <option>Mahanagar Gas (MGL)</option>
+                                <option>Indraprastha Gas (IGL)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="gas-id" class="form-label">Customer ID</label>
+                            <input type="text" id="gas-id" class="form-input" placeholder="Enter Customer ID">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Fetch Bill
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== RECHARGE: RENT =================== -->
+        <section id="page-recharge-rent" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-recharge">
+                    &larr; Back to Recharge & Bills
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Pay Rent</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="rent-amount" class="form-label">Monthly Rent</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="rent-amount" class="form-input pl-8" placeholder="Enter rent amount">
+                            </div>
+                        </div>
+                        <div>
+                            <label for="landlord-name" class="form-label">Landlord's Name</label>
+                            <input type="text" id="landlord-name" class="form-input" placeholder="Enter landlord's name">
+                        </div>
+                        <div>
+                            <label for="landlord-upi" class="form-label">Landlord's UPI ID or Bank Account</label>
+                            <input type="text" id="landlord-upi" class="form-input" placeholder="Enter UPI ID or A/C Number">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Pay Rent
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INVEST: GOLD =================== -->
+        <section id="page-invest-gold" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-invest">
+                    &larr; Back to Investments
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Digital Gold</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <div class="text-center border-b pb-6 mb-6">
+                        <p class="text-gray-500">Live Gold Price (24K)</p>
+                        <p class="text-4xl font-bold text-gray-900">₹7,200 <span class="text-lg font-normal">/ gram</span></p>
+                    </div>
+                    <form class="space-y-6">
+                        <div>
+                            <label for="gold-amount" class="form-label">Amount to Invest</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="gold-amount" class="form-input pl-8" placeholder="Min. ₹1.00">
+                            </div>
+                        </div>
+                        <p class="text-center text-gray-600">You will get approx. <span class="font-bold text-violet-700">0.0138g</span> of Gold.</p>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Buy Now
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INVEST: MUTUAL FUNDS =================== -->
+        <section id="page-invest-mutual" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-invest">
+                    &larr; Back to Investments
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Mutual Funds</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="fund-name" class="form-label">Search for Fund</label>
+                            <input type="text" id="fund-name" class="form-input" placeholder="e.g., 'Parag Parikh Flexi Cap'">
+                        </div>
+                        <div>
+                            <label for="fund-type" class="form-label">Investment Type</label>
+                            <select id="fund-type" class="form-input">
+                                <option>Monthly SIP</option>
+                                <option>One-Time (Lumpsum)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="fund-amount" class="form-label">Amount</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-lg">₹</span>
+                                <input type="number" id="fund-amount" class="form-input pl-8" placeholder="Min. ₹100.00">
+                            </div>
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Start a SIP
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INSURANCE: HEALTH =================== -->
+        <section id="page-insurance-health" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-insurance">
+                    &larr; Back to Insurance
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Health Insurance</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="health-members" class="form-label">Members to Insure</label>
+                            <input type="text" id="health-members" class="form-input" placeholder="e.g., Self, Spouse, 2 Children">
+                        </div>
+                        <div>
+                            <label for="health-age" class="form-label">Your Age</label>
+                            <input type="number" id="health-age" class="form-input" placeholder="Enter your age">
+                        </div>
+                        <div>
+                            <label for="health-pincode" class="form-label">Your Pincode</label>
+                            <input type="number" id="health-pincode" class="form-input" placeholder="Enter pincode">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            View Plans
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INSURANCE: MOTOR =================== -->
+        <section id="page-insurance-motor" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-insurance">
+                    &larr; Back to Insurance
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Motor Insurance</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="motor-type" class="form-label">Vehicle Type</label>
+                            <select id="motor-type" class="form-input">
+                                <option>Car</option>
+                                <option>Bike</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="motor-reg" class="form-label">Vehicle Registration Number</label>
+                            <input type="text" id="motor-reg" class="form-input" placeholder="e.g., MH01AB1234">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Get Quotes
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INSURANCE: LIFE =================== -->
+        <section id="page-insurance-life" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-insurance">
+                    &larr; Back to Insurance
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Life Insurance</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="life-cover" class="form-label">Desired Cover Amount</label>
+                            <select id="life-cover" class="form-input">
+                                <option>₹50 Lakh</option>
+                                <option>₹1 Crore</option>
+                                <option>₹2 Crore</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="life-age" class="form-label">Your Age</label>
+                            <input type="number" id="life-age" class="form-input" placeholder="Enter your age">
+                        </div>
+                        <div>
+                            <label for="life-income" class="form-label">Your Annual Income</label>
+                            <input type="text" id="life-income" class="form-input" placeholder="e.g., ₹10-15 Lakh">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            View Plans
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        
+        <!-- =================== INSURANCE: TRAVEL =================== -->
+        <section id="page-insurance-travel" class="page-content hidden sub-page">
+            <div class="container mx-auto max-w-2xl p-4 md:p-8">
+                <a href="#" class="nav-link text-violet-700 font-medium mb-6 inline-block" data-page="page-insurance">
+                    &larr; Back to Insurance
+                </a>
+                <h1 class="text-3xl font-bold text-gray-900 mb-8">Travel Insurance</h1>
+                
+                <div class="bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+                    <form class="space-y-6">
+                        <div>
+                            <label for="travel-dest" class="form-label">Destination</label>
+                            <input type="text" id="travel-dest" class="form-input" placeholder="e.g., USA, Europe">
+                        </div>
+                        <div>
+                            <label for="travel-dates" class="form-label">Travel Dates</label>
+                            <input type="text" id="travel-dates" class="form-input" placeholder="DD/MM/YYYY to DD/MM/YYYY">
+                        </div>
+                        <div>
+                            <label for="travel-members" class="form-label">Number of Travellers</label>
+                            <input type="number" id="travel-members" class="form-input" placeholder="e.g., 2">
+                        </div>
+                        <button class="pay-btn w-full bg-violet-700 text-white py-3 rounded-lg font-bold text-lg hover:bg-violet-800 transition-all shadow-md">
+                            Get Quotes
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer (HIDDEN BY DEFAULT) -->
+    <footer id="main-footer" class="bg-gray-900 text-gray-400 py-16 hidden">
+        <div class="container mx-auto px-4 md:px-6 grid md:grid-cols-4 gap-8">
+            <!-- Footer Logo -->
+            <div>
+                <a href="#" class="nav-link flex items-center space-x-2 text-3xl font-bold text-white mb-4" data-page="page-home">
+                    <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2Zm3.85 10.15a3.86 3.86 0 0 1-3.85 3.85h-3v-7.7h3a3.85 3.85 0 0 1 3.85 3.85Z M13 19.85h2.3a3.85 3.85 0 0 0 0-7.7H13v7.7Z"></path>
+                    </svg>
+                    <span>PayCore</span>
+                </a>
+                <p class="text-sm">© 2025 PayCore. All rights reserved.</p>
+                <p class="text-sm">This is a demo website for illustrative purposes.</p>
+            </div>
+            
+            <!-- Quick Links -->
+            <div>
+                <h4 class="text-lg font-semibold text-white mb-4">Quick Links</h4>
+                <ul class="space-y-2">
+                    <li><a href="#" class="nav-link hover:text-white" data-page="page-send-money">Send Money</a></li>
+                    <li><a href="#" class="nav-link hover:text-white" data-page="page-recharge">Recharge & Bills</a></li>
+                    <li><a href="#" class="nav-link hover:text-white" data-page="page-invest">Investments</a></li>
+                    <li><a href="#" class="nav-link hover:text-white" data-page="page-insurance">Insurance</a></li>
+                </ul>
+            </div>
+            
+            <!-- Legal -->
+            <div>
+                <h4 class="text-lg font-semibold text-white mb-4">Legal</h4>
+                <ul class="space-y-2">
+                    <li><a href="#" class="hover:text-white">Terms & Conditions</a></li>
+                    <li><a href="#" class="hover:text-white">Privacy Policy</a></li>
+                    <li><a href="#" class="hover:text-white">Grievance Policy</a></li>
+                </ul>
+            </div>
+            
+            <!-- Contact -->
+            <div>
+                <h4 class="text-lg font-semibold text-white mb-4">Contact</h4>
+                <p>123 Payments Plaza,</p>
+                <p>Bengaluru, India 560001</p>
+                <p class="mt-4">support@paycore.demo</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Modals -->
+    <!-- Download Modal -->
+    <div id="download-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-8 text-center relative">
+            <button id="close-modal" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <h2 class="text-2xl font-bold text-gray-900 mb-4">Download PayCore</h2>
+            <p class="text-gray-600 mb-6">Scan the QR code with your phone to download the app.</p>
+            <img src="https://placehold.co/250x250/ffffff/000000?text=QR+Code" alt="QR Code" class="mx-auto rounded-lg shadow-md">
+        </div>
+    </div>
+    
+    <!-- Payment Success Modal -->
+    <div id="payment-success-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-8 text-center relative">
+            <button id="close-success-modal" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <div class="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+            </div>
+            <h2 class="text-2xl font-bold text-gray-900 mb-2">Payment Successful!</h2>
+            <p class="text-gray-600 mb-8">Your transaction has been completed.</p>
+            <button id="success-done-btn" class="w-full bg-violet-700 text-white py-2 rounded-lg font-semibold hover:bg-violet-800 transition-all">
+                Done
+            </button>
+        </div>
+    </div>
+    
+    <!-- Check Balance Modal -->
+    <div id="balance-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center z-50 p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-8 relative">
+            <button id="close-balance-modal" class="absolute top-4 right-4 text-gray-500 hover:text-gray-800">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <h2 class="text-2xl font-bold text-gray-900 mb-6 text-center">Bank Balance</h2>
+            
+            <div id="balance-loader" class="flex flex-col items-center justify-center h-32">
+                <div class="spinner"></div>
+                <p class="text-gray-600 mt-4">Checking balance...</p>
+            </div>
+            
+            <div id="balance-content" class="hidden">
+                <div class="bg-gray-100 p-4 rounded-lg text-center">
+                    <p class="text-sm text-gray-500">Available Balance</p>
+                    <p class="text-4xl font-bold text-gray-900">₹1,42,080.50</p>
+                    <p class="text-sm text-gray-500 mt-2">State Bank of India - XX845</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
